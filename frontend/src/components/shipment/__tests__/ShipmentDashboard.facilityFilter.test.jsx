@@ -150,6 +150,59 @@ describe("Shipment dashboard facility filters", () => {
     );
   });
 
+  it("searches unassigned samples by type, referral test, and destination organization", async () => {
+    const unassigned = [
+      {
+        sampleItemId: "1",
+        accessionNumber: "ACC-SERUM",
+        typeOfSample: "Serum",
+        referralTests: [
+          {
+            referralId: "ref-1",
+            testName: "HIV Viral Load",
+            organizationName: "Central Lab",
+          },
+        ],
+      },
+      {
+        sampleItemId: "2",
+        accessionNumber: "ACC-PLASMA",
+        typeOfSample: "Plasma",
+        referralTests: [
+          {
+            referralId: "ref-2",
+            testName: "CD4 Count",
+            organizationName: "Regional Lab",
+          },
+        ],
+      },
+    ];
+    const answer = getFromOpenElisServer.getMockImplementation();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/unassigned-sample/items") return callback(unassigned);
+      return answer(url, callback);
+    });
+
+    renderDashboard("/SampleShipment/unassigned");
+    expect(await screen.findByText("ACC-SERUM")).toBeInTheDocument();
+    expect(screen.getByText("ACC-PLASMA")).toBeInTheDocument();
+
+    const search = screen.getByRole("searchbox", { name: "Search" });
+    await userEvent.type(search, "serum");
+    expect(screen.getByText("ACC-SERUM")).toBeInTheDocument();
+    expect(screen.queryByText("ACC-PLASMA")).not.toBeInTheDocument();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "hiv viral load");
+    expect(screen.getByText("ACC-SERUM")).toBeInTheDocument();
+    expect(screen.queryByText("ACC-PLASMA")).not.toBeInTheDocument();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "regional lab");
+    expect(screen.getByText("ACC-PLASMA")).toBeInTheDocument();
+    expect(screen.queryByText("ACC-SERUM")).not.toBeInTheDocument();
+  });
+
   it("empties the list and says so when the facility's samples cannot be loaded", async () => {
     const unassigned = [
       {

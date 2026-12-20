@@ -297,11 +297,24 @@ const ShipmentDashboard = () => {
   const getFilteredUnassignedSamples = () => {
     if (!searchTerm) return unassignedSamples;
     const lowerSearch = searchTerm.toLowerCase();
-    return unassignedSamples.filter(
-      (sample) =>
-        sample.accessionNumber?.toLowerCase().includes(lowerSearch) ||
-        sample.destinationFacilityName?.toLowerCase().includes(lowerSearch),
-    );
+    return unassignedSamples.filter((sample) => {
+      const referralTests = sample.referralTests || [];
+      const searchableValues = [
+        sample.accessionNumber,
+        sample.typeOfSample,
+        sample.destinationFacilityName,
+        ...referralTests.flatMap((referralTest) => [
+          referralTest.testName,
+          referralTest.organizationName,
+        ]),
+      ];
+
+      return searchableValues.some((value) =>
+        String(value || "")
+          .toLowerCase()
+          .includes(lowerSearch),
+      );
+    });
   };
 
   // Handle scan/search box ID — navigate directly if exact match found

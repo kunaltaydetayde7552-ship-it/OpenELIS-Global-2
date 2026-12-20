@@ -12,14 +12,20 @@ const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!reason.trim()) {
       setError(intl.formatMessage({ id: "shipment.error.reasonRequired" }));
       return;
     }
 
-    const referralId = sample?.referralTests?.[0]?.referralId;
-    if (!referralId) {
+    const referralIds = [
+      ...new Set(
+        (sample?.referralTests || [])
+          .map((referralTest) => referralTest.referralId)
+          .filter(Boolean),
+      ),
+    ];
+    if (referralIds.length === 0) {
       setError(intl.formatMessage({ id: "shipment.error.noReferralId" }));
       return;
     }
@@ -27,52 +33,84 @@ const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
     setSubmitting(true);
     setError(null);
 
-    putToOpenElisServerFullResponse(
-      `/rest/unassigned-sample/${referralId}/mark-lost`,
-      JSON.stringify({ reason: reason.trim() }),
-      async (response) => {
-        try {
-          if (response.ok) {
-            addNotification({
-              kind: "success",
-              title: intl.formatMessage({ id: "notification.success" }),
-              message: intl.formatMessage({
-                id: "shipment.notification.sampleMarkedAsLost",
-              }),
-            });
+    const payload = JSON.stringify({ reason: reason.trim() });
 
-            if (onSuccess) {
-              onSuccess();
-            }
-            onClose();
-          } else {
-            const errorText = await response.text();
-            const errorMessage =
-              errorText ||
-              intl.formatMessage({ id: "shipment.error.markAsLost" });
-            setError(errorMessage);
-            addNotification({
-              kind: "error",
-              title: intl.formatMessage({ id: "notification.error" }),
-              message: errorMessage,
-            });
-          }
-        } catch {
-          const errorMessage = intl.formatMessage({
-            id: "shipment.error.markAsLost",
-          });
+    try {
+      // Each referral is updated independently; stop and report on the first failure.
+      for (const referralId of referralIds) {
+        const response = await new Promise((resolve) => {
+          putToOpenElisServerFullResponse(
+            `/rest/unassigned-sample/${referralId}/mark-lost`,
+            payload,
+            async (serverResponse) => {
+              if (serverResponse?.ok) {
+                resolve({ ok: true });
+                return;
+              }
+
+              let errorText = "";
+              if (serverResponse) {
+                try {
+                  errorText = await serverResponse.text();
+                } catch {
+                  errorText = "";
+                }
+              }
+              resolve({ ok: false, errorText });
+            },
+          );
+        });
+
+        if (!response.ok) {
+          const errorMessage =
+            response.errorText ||
+            intl.formatMessage({ id: "shipment.error.markAsLost" });
           setError(errorMessage);
           addNotification({
             kind: "error",
             title: intl.formatMessage({ id: "notification.error" }),
             message: errorMessage,
           });
-        } finally {
-          setSubmitting(false);
+          return;
         }
-      },
-    );
+      }
+
+      addNotification({
+        kind: "success",
+        title: intl.formatMessage({ id: "notification.success" }),
+        message: intl.formatMessage({
+          id: "shipment.notification.sampleMarkedAsLost",
+        }),
+      });
+
+      if (onSuccess) {
+        onSuccess();
+      }
+      onClose();
+    } catch {
+      const errorMessage = intl.formatMessage({
+        id: "shipment.error.markAsLost",
+      });
+      setError(errorMessage);
+      addNotification({
+        kind: "error",
+        title: intl.formatMessage({ id: "notification.error" }),
+        message: errorMessage,
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  const referralTests = sample?.referralTests || [];
+  const destinationOrganizations = referralTests
+    .map((referralTest) => referralTest.organizationName)
+    .filter(Boolean)
+    .join(", ");
+  const referralTestNames = referralTests
+    .map((referralTest) => referralTest.testName)
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <Modal
@@ -110,13 +148,13 @@ const MarkAsLostModal = ({ open, onClose, sample, onSuccess }) => {
           <strong>
             <FormattedMessage id="shipment.label.destination" />:
           </strong>{" "}
-          {sample?.destinationFacilityName}
+          {destinationOrganizations || sample?.destinationFacilityName || "-"}
         </p>
         <p>
           <strong>
             <FormattedMessage id="shipment.label.referralTest" />:
           </strong>{" "}
-          {sample?.referralTestName}
+          {referralTestNames || sample?.referralTestName || "-"}
         </p>
       </div>
 
